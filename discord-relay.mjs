@@ -69,6 +69,8 @@ export function installDiscordRelay(client,bridge,{idleMs=1000,retryMs=5000}={})
  async function tick(){if(running||stopped)return;if(!client.isReady()){schedule(idleMs);return;}if(inflight.size===4&&!completed.size){schedule(idleMs);return;}running=true;wakeRequested=false;let delay=idleMs;
   try{const sending=[...completed.values()].slice(0,4),{jobs=[]}=await bridge('/api/discord-bot/relay/exchange',{results:sending,capacity:4-inflight.size});for(const result of sending){completed.delete(result.id);client.relayStatus.processed++;client.relayStatus.lastAt=new Date().toISOString();}client.relayStatus.ready=true;
    for(const job of jobs){if(inflight.has(job.id))continue;inflight.set(job.id,job);void execute(job);}
+   if(completed.size)wakeRequested=true;
+   else if(jobs.length&&inflight.size<4)delay=Math.min(idleMs,400);
   }catch{client.relayStatus.ready=false;delay=retryMs;wakeRequested=false;}
   finally{running=false;schedule(wakeRequested?0:delay);}
  }
