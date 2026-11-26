@@ -12,17 +12,17 @@ function fixture(){
   delete:async p=>{calls.push(['DELETE',p]);const n=channels.findIndex(c=>p.endsWith(c.id));if(n>=0)channels.splice(n,1);}
  }};return {client,channels,roles,calls};
 }
-test('creates photo layout privately for team and managers; repeated and concurrent calls reuse IDs',async()=>{
+test('creates photo layout privately for team without manager permissions; repeated and concurrent calls reuse IDs',async()=>{
  const f=fixture(),a=await executePremierChannels(f.client,job);
  assert.equal(f.channels.length,7);assert.deepEqual(f.channels.map(c=>c.type),[4,0,15,0,0,0,2]);
- for(const c of f.channels){const o=c.permission_overwrites;assert.equal(o.find(o=>o.id===guild).deny,'1024');assert(BigInt(o.find(o=>o.id===role).allow)&1024n);assert(BigInt(o.find(o=>o.id===manager).allow)&1024n);assert.equal(o.length,4);}
+ for(const c of f.channels){const o=c.permission_overwrites;assert.equal(o.find(o=>o.id===guild).deny,'1024');assert(BigInt(o.find(o=>o.id===role).allow)&1024n);assert(!o.some(entry=>entry.id===manager));assert.equal(o.length,3);}
  const both=await Promise.all([executePremierChannels(f.client,job),executePremierChannels(f.client,job)]);assert.deepEqual(both,[a,a]);assert.equal(f.channels.length,7);
  await executePremierChannels(f.client,{...job,action:'delete',channels:a});assert.equal(f.channels.length,0);
  await executePremierChannels(f.client,{...job,action:'delete',channels:a});assert.equal(f.channels.length,0);
 });
-test('rejects wrong guild, role, foreign category and missing manager without creating channels',async()=>{
+test('rejects wrong guild, role, and foreign category without creating channels',async()=>{
  for(const altered of [{guildId:manager},{teamName:'Admin'},{roleId:manager}]){const f=fixture();await assert.rejects(executePremierChannels(f.client,{...job,...altered}));assert.equal(f.channels.length,0);}
- const f=fixture();f.roles.pop();await assert.rejects(executePremierChannels(f.client,job));assert.equal(f.channels.length,0);
+ const f=fixture();f.roles.pop();await executePremierChannels(f.client,job);assert.equal(f.channels.length,7);
  const g=fixture();g.channels.push({id:'foreign',name:job.teamName,type:4,permission_overwrites:[]});await assert.rejects(executePremierChannels(g.client,job));assert.equal(g.channels.length,1);
 });
 test('partial creation resumes and delete refuses untracked channels before any deletion',async()=>{

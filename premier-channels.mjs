@@ -1,7 +1,6 @@
 import {renamePremierTeam} from './premier-team-rename.mjs';
 const GUILD='1492461447568162876',VIEW=1024n;
 const teamName=/^(초청|최상급|상급|중상급|중급|초급)\s*[1-9]\d{0,3}$/;
-const managerName=name=>/^(매니저|팀 매니저|프리미어 매니저|프리미어 팀 매니저)$/.test(name.trim());
 export const teamChannels=name=>[{name:'📅｜일정',type:0},{name:'조합택틱',type:15},{name:'팀원정보',type:0},{name:'피드백',type:0},{name,type:0},{name:name+' 통방',type:2}];
 const locks=new Map();
 export async function executePremierChannels(client,job){
@@ -26,12 +25,11 @@ async function run(client,job){
   if(category)await client.rest.delete('/channels/'+category.id);
   return {deleted:true};
  }
- const managers=roles.filter(r=>!r.managed&&managerName(r.name));if(!managers.length)throw Error('팀 서버에서 매니저 역할을 찾을 수 없습니다.');
  const desired=1024n|2048n|65536n|1048576n|2097152n|3145728n|32768n|16384n|34359738368n|68719476736n|274877906944n;
  const permissions=client.guilds?.cache.get(GUILD)?.members.me?.permissions.bitfield;
  const allowed=mask=>String(permissions==null||(permissions&8n)!==0n?mask:mask&permissions);
  const allow=allowed(desired);
- const overwrites=[{id:GUILD,type:0,allow:'0',deny:String(VIEW)},{id:job.roleId,type:0,allow,deny:'0'},...managers.map(r=>({id:r.id,type:0,allow,deny:'0'})),{id:client.user.id,type:1,allow:allowed(1024n|16n|2048n|16384n|65536n|268435456n),deny:'0'}];
+ const overwrites=[{id:GUILD,type:0,allow:'0',deny:String(VIEW)},{id:job.roleId,type:0,allow,deny:'0'},{id:client.user.id,type:1,allow:allowed(1024n|16n|2048n|16384n|65536n|268435456n),deny:'0'}];
  // A team role must be able to see the private category.
  if((BigInt(allow)&VIEW)===0n)throw Error('봇에 채널 보기 권한이 필요합니다.');
  const signature=entries=>entries.map(o=>[o.id,Number(o.type),String(o.allow??0),String(o.deny??0)].join(':')).sort().join('|');
