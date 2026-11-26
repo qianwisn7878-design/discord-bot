@@ -27,17 +27,29 @@ async function run(client,job){
   return {deleted:true};
  }
  const managers=roles.filter(r=>!r.managed&&managerName(r.name));if(!managers.length)throw Error('팀 서버에서 매니저 역할을 찾을 수 없습니다.');
- const allow=String(1024n|2048n|65536n|1048576n|2097152n|3145728n|32768n|16384n|34359738368n|68719476736n|274877906944n);
- const overwrites=[{id:GUILD,type:0,allow:'0',deny:String(VIEW)},{id:job.roleId,type:0,allow,deny:'0'},...managers.map(r=>({id:r.id,type:0,allow,deny:'0'})),{id:client.user.id,type:1,allow:String(1024n|16n|2048n|16384n|65536n|268435456n),deny:'0'}];
+ const desired=1024n|2048n|65536n|1048576n|2097152n|3145728n|32768n|16384n|34359738368n|68719476736n|274877906944n;
+ const permissions=client.guilds?.cache.get(GUILD)?.members.me?.permissions.bitfield;
+ const allowed=mask=>String(permissions==null||(permissions&8n)!==0n?mask:mask&permissions);
+ const allow=allowed(desired);
+ const overwrites=[{id:GUILD,type:0,allow:'0',deny:String(VIEW)},{id:job.roleId,type:0,allow,deny:'0'},...managers.map(r=>({id:r.id,type:0,allow,deny:'0'})),{id:client.user.id,type:1,allow:allowed(1024n|16n|2048n|16384n|65536n|268435456n),deny:'0'}];
+ // A team role must be able to see the private category.
+ if((BigInt(allow)&VIEW)===0n)throw Error('봇에 채널 보기 권한이 필요합니다.');
+ const signature=entries=>entries.map(o=>[o.id,Number(o.type),String(o.allow??0),String(o.deny??0)].join(':')).sort().join('|');
+ const desiredPermissions=signature(overwrites);
+ const syncPermissions=async channel=>{
+  if(signature(channel.permission_overwrites||[])!==desiredPermissions){
+   await client.rest.patch('/channels/'+channel.id,{body:{permission_overwrites:overwrites}});
+  }
+ };
  const matches=channels.filter(c=>c.type===4&&c.name===job.teamName);if(matches.length>1)throw Error('같은 이름의 팀 카테고리가 여러 개입니다.');
  let category=matches[0];
  if(category&&!owned(category))throw Error('같은 이름의 기존 카테고리가 있습니다. 팀 역할 권한을 확인하세요.');
  if(!category){category=await client.rest.post('/guilds/'+GUILD+'/channels',{body:{name:job.teamName,type:4,permission_overwrites:overwrites}});channels.push(category);}
- else await client.rest.patch('/channels/'+category.id,{body:{permission_overwrites:overwrites}});
+ else await syncPermissions(category);
  const result=[];
  for(const spec of teamChannels(job.teamName)){
   const existing=channels.filter(c=>c.parent_id===category.id&&c.name===spec.name&&c.type===spec.type);if(existing.length>1)throw Error('중복된 팀 채널이 있습니다.');
-  let c=existing[0];if(c)await client.rest.patch('/channels/'+c.id,{body:{permission_overwrites:overwrites}});
+  let c=existing[0];if(c)await syncPermissions(c);
   else{c=await client.rest.post('/guilds/'+GUILD+'/channels',{body:{...spec,parent_id:category.id,permission_overwrites:overwrites,...(spec.type===15?{available_tags:[]}: {})}});channels.push(c);}result.push(c.id);
  }
  return {categoryId:category.id,channelIds:result};
