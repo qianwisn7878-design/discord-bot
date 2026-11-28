@@ -24,8 +24,18 @@ function activityFields(text){
  return fields.map((value,i)=>({name:'활동시간 · 한국 시간'+(i?' (계속)':''),value,inline:false}));
 }
 export function memberInfoBody(team,slot,label,member){
- const positions=member?.positions?.map(p=>'**'+escape(p.name)+'**: '+(p.agents?.length?p.agents.map(escape).join(' · '):'선택한 요원 없음')).join('\n')||'미설정';
- return {content:'',embeds:[{title:label+' · '+(member?plain(member.name):'미배정'),description:member?'<@'+member.id+'>':'아직 배정된 팀원이 없습니다.',color:0xb3e96a,fields:[{name:'포지션 · 포지션별 요원',value:(positions+(member?.igl?'\nIGL: 선택함':'')).slice(0,1024),inline:false},...activityFields(member?activityText(member.activityDays):'팀원 배정 후 자동 표시됩니다.')],footer:{text:marker(team.roleId,slot)}}],allowed_mentions:{parse:[]}};
+ const positions=member?.positions?.map((position,index)=>{
+  const agents=position.agents?.map((agent,rank)=>(rank+1)+'위 '+escape(agent)).join(' · ');
+  return '**'+(index+1)+'순위 · '+escape(position.name)+'**: '+(agents||'선택한 요원 없음');
+ }).join('\n')||'미설정';
+ const accountFields=member?.accounts?Object.entries({kr:'한국 서버',ap:'아시아 서버'}).map(([region,name])=>{
+  const account=member.accounts[region];
+  const value=account
+   ? escape(account.name)+'#'+escape(account.tag)+'\n최티: '+escape(account.peak||'정보 없음')+' · 현티: '+escape(account.tier||'정보 없음')
+   : '미연동';
+  return {name,value,inline:true};
+ }):[];
+ return {content:'',embeds:[{title:label+' · '+(member?plain(member.name):'미배정'),description:member?'<@'+member.id+'>':'아직 배정된 팀원이 없습니다.',color:0xb3e96a,fields:[{name:'포지션 · 요원 우선순위',value:(positions+(member?.igl?'\nIGL: 선택함':'')).slice(0,1024),inline:false},...accountFields,...activityFields(member?activityText(member.activityDays):'팀원 배정 후 자동 표시됩니다.')],footer:{text:marker(team.roleId,slot)}}],allowed_mentions:{parse:[]}};
 }
 const visible=o=>(BigInt(o.allow||0)&1024n)!==0n;
 function privateFor(channel,roleId){
