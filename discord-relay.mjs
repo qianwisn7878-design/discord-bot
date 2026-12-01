@@ -59,7 +59,7 @@ async function cleanupVoices(client,job){
  return {ok:true};
 }
 export async function executeRelayJob(client,job){try{const validated=await validateRelayJob(client,job);if(job.kind==='premier-channels')return {status:200,body:await executePremierChannels(client,job)};if(job.kind==='scrim-voice')return {status:200,body:await executeScrimVoice(client,job)};if(job.kind==='cleanup-voices')return {status:200,body:await cleanupVoices(client,job)};const files=(job.files||[]).map(f=>({data:Buffer.from(f.base64,'base64'),name:f.name,contentType:f.type})),options={...(job.body?{body:job.body}:{}),...(files.length?{files}:{})};let body=validated?.prefetched||await client.rest[job.method.toLowerCase()](job.path,options);if(job.path==='/users/@me/channels'&&body?.id)outboundDMs.add(body.id);if(job.path==='/oauth2/applications/@me')body={id:body.id,flags:body.flags,flags_new:body.flags_new};return {status:job.method==='DELETE'?204:200,body:body??null};}catch(error){return {status:Number.isInteger(error.status)&&error.status>=400&&error.status<=599?error.status:403,body:{message:String(error.rawError?.message||error.message||'봇 작업 실패').slice(0,250),code:typeof error.code==='number'?error.code:undefined}};}}
-export function installDiscordRelay(client,bridge,{idleMs=1000,retryMs=5000}={}){
+export function installDiscordRelay(client,bridge,{idleMs=750,retryMs=5000}={}){
  let running=false,stopped=false,timer=null,timerAt=Infinity,wakeRequested=false;
  const inflight=new Map(),completed=new Map(),results=new Map();
  client.relayStatus={ready:false,processed:0,lastAt:null,transport:'exchange-v1'};
@@ -70,7 +70,7 @@ export function installDiscordRelay(client,bridge,{idleMs=1000,retryMs=5000}={})
   try{const sending=[...completed.values()].slice(0,4),{jobs=[]}=await bridge('/api/discord-bot/relay/exchange',{results:sending,capacity:4-inflight.size});for(const result of sending){completed.delete(result.id);client.relayStatus.processed++;client.relayStatus.lastAt=new Date().toISOString();}client.relayStatus.ready=true;
    for(const job of jobs){if(inflight.has(job.id))continue;inflight.set(job.id,job);void execute(job);}
    if(completed.size)wakeRequested=true;
-   else if(jobs.length&&inflight.size<4)delay=Math.min(idleMs,400);
+   else if(jobs.length&&inflight.size<4)delay=Math.min(idleMs,100);
   }catch{client.relayStatus.ready=false;delay=retryMs;wakeRequested=false;}
   finally{running=false;schedule(wakeRequested?0:delay);}
  }
