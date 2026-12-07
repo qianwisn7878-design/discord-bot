@@ -7,7 +7,6 @@ const AUTO_ROLE_IDS = [
     '1524752325611360276',
     '1524751634507501720',
     '1536798528066683032',
-    '1552411367137349713',
     '1552414146732236830'
 ];
 function startAutoRoleSystem(client) {
@@ -93,3 +92,4 @@ function startAutoRoleSystem(client) {
 module.exports = {
     startAutoRoleSystem
 };
+

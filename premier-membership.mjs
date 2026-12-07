@@ -56,7 +56,7 @@ export async function ensurePremierPhoneRoles(guild){
  }
  return result;
 }
-export function installPremierMembership(client,{readPhone=readPhonePresence,ensurePhoneRoles=ensurePremierPhoneRoles,consents=createConsentStorage()}={}){
+export function installPremierMembership(client,{readPhone=readPhonePresence,ensurePhoneRoles=ensurePremierPhoneRoles,consents=createConsentStorage(),communityJoined}={}){
  const C=PREMIER_MEMBERSHIP,T=PREMIER_CONSENT,queues=new Map(),dirty=new Set(),retry=new Set();
  let timer,stopped=false,sweeping=false,roleCache=null,phoneCache=null,phoneJob=null;
  const gone=e=>e.status===404||e.code===10007||e.code===10004;
@@ -83,10 +83,9 @@ export function installPremierMembership(client,{readPhone=readPhonePresence,ens
   if(!old||old.terms!==value.terms||old.privacy!==value.privacy||old.compacted!==value.compacted)consents.write(id,value);
  }
  async function consentRoles(state,compact,add,remove){
-  if(compact){for(const role of [T.terms,T.termsMissing,T.privacy,T.privacyMissing,C.allTerms])await remove(role);return;}
-  await remove(state.terms?T.termsMissing:T.terms);await add(state.terms?T.terms:T.termsMissing);
+  if(compact){for(const role of [T.privacy,T.privacyMissing,C.allTerms])await remove(role);return;}
+  await remove(C.allTerms);
   await remove(state.privacy?T.privacyMissing:T.privacy);await add(state.privacy?T.privacy:T.privacyMissing);
-  if(state.terms&&state.privacy)await add(C.allTerms);else await remove(C.allTerms);
  }
  async function reconcile(id){
   const guild=await client.guilds.fetch(C.team);let member;
@@ -100,12 +99,15 @@ export function installPremierMembership(client,{readPhone=readPhonePresence,ens
   await remove(present?phone.missing:phone.entered);
   await add(present?phone.entered:phone.missing);
   const consent=consentOf(member);
-  if(!present||!consent.terms||!consent.privacy){
+  if(!present||!consent.privacy){
    await remove(C.member);persistConsent(id,{...consent,compacted:false});await consentRoles(consent,false,add,remove);
   }
   const roleId=await communityRole();let community=null;
   if(roleId)try{community=await client.rest.get('/guilds/'+C.community+'/members/'+id);}catch(e){if(!gone(e))throw e;}
-  const p=premierMembershipPlan(consent.terms&&consent.privacy,!!roleId&&!!community?.roles?.includes(roleId),present&&has.has(phone.entered));
+  const joined=await communityJoined(id);
+  await remove(joined?T.termsMissing:T.terms);
+  await add(joined?T.terms:T.termsMissing);
+  const p=premierMembershipPlan(joined&&consent.privacy,!!roleId&&!!community?.roles?.includes(roleId),present&&has.has(phone.entered));
   persistConsent(id,{...consent,compacted:p.member});
   for(const [role,wanted]of [[C.member,p.member],[C.approved,p.approved]])if(!wanted)await remove(role);
   if(p.pending)await add(C.pending);
@@ -125,6 +127,13 @@ export function installPremierMembership(client,{readPhone=readPhonePresence,ens
   if(stopped||sweeping||!client.isReady())return;sweeping=true;
   try{
    const guild=await client.guilds.fetch(C.team);await phoneRoles(guild);
+   for(const [id,name] of [[T.terms,'커뮤니티 가입'],[T.termsMissing,'커뮤니티 미가입']]){
+    const role=await guild.roles.fetch(id);
+    if(role&&role.name!==name){
+     try{await role.setName(name,'홈페이지 커뮤니티 가입 상태 표시');}
+     catch(e){console.error('[프리미어 가입 역할] 역할 이름 변경 대기',e.code||e.status||e.message);}
+    }
+   }
    let after='0',complete=false;
    for(let page=0;page<20;page++){
     const members=await client.rest.get('/guilds/'+C.team+'/members?limit=1000&after='+after);
@@ -142,7 +151,8 @@ export function installPremierMembership(client,{readPhone=readPhonePresence,ens
  client.__ensurePremierPhoneRoles=phoneRoles;
  client.__syncPremierMembership=schedule;
  client.__setPremierConsent=(id,kind,value,member)=>{
-  if(!['terms','privacy'].includes(kind)||typeof value!=='boolean')throw Error('동의 상태를 확인하세요.');
+  if(kind==='terms')return;
+  if(kind!=='privacy'||typeof value!=='boolean')throw Error('동의 상태를 확인하세요.');
   const old=consents.read(id)||(member?consentOf(member):{terms:false,privacy:false,compacted:false});
   consents.write(id,{...old,[kind]:value});
  };
@@ -172,3 +182,4 @@ export function installPremierMembership(client,{readPhone=readPhonePresence,ens
  client.once('clientReady',()=>{void sweep();timer=setInterval(()=>void sweep(),60000);timer.unref?.();});
  return {schedule,sweep,stop(){stopped=true;clearInterval(timer);}};
 }
+

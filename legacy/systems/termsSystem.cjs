@@ -129,6 +129,7 @@ async function createTermsMessages(client) {
     }
 }
 async function updateAllTermsRole(member) {
+    if (member.guild.id === '1492461447568162876') return;
     try {
         const hasTerms =
             member.roles.cache.has(
@@ -172,6 +173,7 @@ async function updateAllTermsRole(member) {
     }
 }
 async function agreeTerms(member) {
+    if (member.guild.id === '1492461447568162876') return;
     try {
         if (member.guild.id === '1492461447568162876' && member.client?.__setPremierConsent) {
             member.client.__setPremierConsent(member.id, 'terms', true, member);
@@ -217,6 +219,7 @@ async function agreeTerms(member) {
     }
 }
 async function disagreeTerms(member) {
+    if (member.guild.id === '1492461447568162876') return;
     try {
         if (member.guild.id === '1492461447568162876' && member.client?.__setPremierConsent) {
             member.client.__setPremierConsent(member.id, 'terms', false, member);
@@ -565,3 +568,4 @@ async function removeDepartedTermsReactions(client,member){
  }
  if(failures.length)throw Error(failures.join('; '));
 }
+
