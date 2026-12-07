@@ -15,15 +15,19 @@ export function installCommunityRegistration(client,bridge,{queuePath=path.resol
  const persist=()=>{fs.mkdirSync(path.dirname(queuePath),{recursive:true});fs.writeFileSync(queuePath+'.tmp',JSON.stringify(departures),{mode:0o600});fs.renameSync(queuePath+'.tmp',queuePath);};
  const serial=(id,task)=>{const p=(queues.get(id)||Promise.resolve()).catch(()=>{}).then(task);queues.set(id,p);p.catch(()=>{}).finally(()=>{if(queues.get(id)===p)queues.delete(id);});return p;};
  async function flushDeparture(id){if(!departures[id])return;const at=departures[id];purgeLocalCommunityProfile(id);await bridge(ENDPOINT,{action:'left',guildId:GUILD,userId:id,at});if(departures[id]===at){delete departures[id];persist();if(client.__syncCommunityDemographics)await client.__syncCommunityDemographics(id);}}
+ const finishedChannels=new Set();
  let cleanupComplete=false,cleanupTask=null;
  async function removeOldMessages(){
   if(cleanupComplete)return;
   if(cleanupTask)return cleanupTask;
   cleanupTask=(async()=>{
+   const failures=[];
    for(const [channelId,matches] of [
     [CHANNEL,message=>message.content.startsWith('## 2. 정보 입력하기')||message.components.some(row=>row.components.some(component=>component.customId===BUTTON))],
-    ['1556927431502340150',message=>message.content.startsWith('[ 필수 ] 이용약관 동의')]
+    ['1556927431502340150',message=>/^\s*(?:[#*]+\s*)?\[\s*필수\s*\]\s*[* ]*이용\s*약관\s*동의/.test(message.content)]
    ]){
+    if(finishedChannels.has(channelId))continue;
+    try{
     const channel=await client.channels.fetch(channelId);
     if(channel?.guildId!==GUILD||!channel.isTextBased())throw Error('커뮤니티 가입 채널을 확인하세요.');
     let before;
@@ -35,10 +39,21 @@ export function installCommunityRegistration(client,bridge,{queuePath=path.resol
        try{await message.delete();}catch(error){if(error.code!==10008)throw error;}
       }
      }
-     if(messages.size<100)break;
+     if(messages.size<100){finishedChannels.add(channelId);break;}
     }
+    if(!finishedChannels.has(channelId))throw Error('메시지 탐색 범위를 초과했습니다.');
+    }catch(error){failures.push('채널 '+channelId+' · '+error.message);}
    }
+   const guild=await client.guilds.fetch(GUILD);
+   for(const roleId of LEGACY_TERMS){
+    try{
+     const role=await guild.roles.fetch(roleId,{force:true});
+     if(role)await role.delete('홈페이지 가입 전환으로 커뮤니티 약관 역할 폐지');
+    }catch(error){if(error.code!==10011)failures.push('역할 '+roleId+' · '+error.message);}
+   }
+   if(failures.length)throw Error(failures.join(' / '));
    cleanupComplete=true;
+   console.log('[커뮤니티 가입] 이전 가입 메시지 및 약관 역할 정리 완료');
   })().finally(()=>{cleanupTask=null;});
   return cleanupTask;
  }
@@ -53,9 +68,6 @@ export function installCommunityRegistration(client,bridge,{queuePath=path.resol
   const add=state.eligible?JOINED:PENDING,remove=state.eligible?PENDING:JOINED;
   if(!member.roles.cache.has(add))await member.roles.add(add,'커뮤니티 가입 조건 확인');
   if(member.roles.cache.has(remove))await member.roles.remove(remove,'커뮤니티 가입 조건 확인');
-  for(const role of LEGACY_TERMS){
-   if(member.roles.cache.has(role))await member.roles.remove(role,'홈페이지 가입으로 전환');
-  }
   pendingChecks.delete(member.id);
   return state;
  }
