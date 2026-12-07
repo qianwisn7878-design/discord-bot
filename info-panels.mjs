@@ -16,7 +16,7 @@ export function createInfoPanelRecovery(client,{senders=null,read=readMetadata,w
    const messages=await channel.messages.fetch({limit:100}),known=[...messages.values()];let created=0;
 if(!retiredCleaned){let before;for(let page=0;page<100;page++){const batch=page===0?messages:await channel.messages.fetch({limit:100,before});for(const message of batch.values())if(retiredPrefixes.some(prefix=>matches(message,prefix,client.user.id)))await message.delete();if(batch.size<100)break;before=[...batch.values()].at(-1).id;}retiredCleaned=true;}
 
-   for(const [file,prefix,moduleName,method] of definitions){
+   for(const [file,prefix,moduleName,method] of definitions.filter(([file])=>!client.__premierWebsiteOnboarding||file!=='phoneMessage.json')){
     let existing=known.find(message=>matches(message,prefix,client.user.id));
     const previous=file?read(file):null;
     if(!existing&&previous?.messageId){try{const message=await channel.messages.fetch(previous.messageId);if(matches(message,prefix,client.user.id))existing=message;}catch(error){if(error.status!==404&&error.code!==10008)throw error;}}

@@ -56,7 +56,7 @@ export async function ensurePremierPhoneRoles(guild){
  }
  return result;
 }
-export function installPremierMembership(client,{readPhone=readPhonePresence,ensurePhoneRoles=ensurePremierPhoneRoles,consents=createConsentStorage(),communityJoined}={}){
+export function installPremierMembership(client,{readPhone=readPhonePresence,ensurePhoneRoles=ensurePremierPhoneRoles,consents=createConsentStorage(),websiteState=null,communityJoined}={}){
  const C=PREMIER_MEMBERSHIP,T=PREMIER_CONSENT,queues=new Map(),dirty=new Set(),retry=new Set();
  let timer,stopped=false,sweeping=false,roleCache=null,phoneCache=null,phoneJob=null;
  const gone=e=>e.status===404||e.code===10007||e.code===10004;
@@ -89,30 +89,31 @@ export function installPremierMembership(client,{readPhone=readPhonePresence,ens
  }
  async function reconcile(id){
   const guild=await client.guilds.fetch(C.team);let member;
-  try{member=await guild.members.fetch({user:id,force:true});}catch(e){if(gone(e)){retry.delete(id);return true;}throw e;}
+  try{member=await guild.members.fetch({user:id,force:true});}catch(e){if(gone(e)){if(websiteState)await websiteState(id,{approved:false,legacyPhone:false,legacyConsent:false});retry.delete(id);return true;}throw e;}
   if(member.user.bot)return true;
-  const phone=await phoneRoles(guild),present=await readPhone(id),has=new Set(member.roles.cache.keys()),reason='프리미어 가입·전화번호 조건 자동 확인';
+  const phone=await phoneRoles(guild),legacyPhone=await readPhone(id),has=new Set(member.roles.cache.keys()),reason='프리미어 가입·전화번호 조건 자동 확인';
   const remove=async role=>{if(has.has(role)){await member.roles.remove(role,reason);has.delete(role);}};
   const add=async role=>{if(!has.has(role)){await member.roles.add(role,reason);has.add(role);}};
-  // Never retain member access while the source contact field is empty.
-  if(!present)await remove(C.member);
-  await remove(present?phone.missing:phone.entered);
-  await add(present?phone.entered:phone.missing);
-  const consent=consentOf(member);
-  if(!present||!consent.privacy){
-   await remove(C.member);persistConsent(id,{...consent,compacted:false});await consentRoles(consent,false,add,remove);
-  }
+  const legacyConsent=consentOf(member);
   const roleId=await communityRole();let community=null;
   if(roleId)try{community=await client.rest.get('/guilds/'+C.community+'/members/'+id);}catch(e){if(!gone(e))throw e;}
   const joined=await communityJoined(id);
+  const approved=!!roleId&&!!community?.roles?.includes(roleId);
+  const state=websiteState?await websiteState(id,{approved,legacyPhone,legacyConsent:legacyConsent.privacy}):null;
+  if(websiteState&&(typeof state?.phone!=='boolean'||typeof state?.consent!=='boolean'))throw Error('홈페이지 팀 가입 상태를 확인하지 못했습니다.');
+  const present=state?state.phone:legacyPhone;
+  const consent=state?{...legacyConsent,privacy:state.consent}:legacyConsent;
+  if(!present||!consent.privacy)await remove(C.member);
+  await remove(present?phone.missing:phone.entered);
+  await add(present?phone.entered:phone.missing);
   await remove(joined?T.termsMissing:T.terms);
   await add(joined?T.terms:T.termsMissing);
-  const p=premierMembershipPlan(joined&&consent.privacy,!!roleId&&!!community?.roles?.includes(roleId),present&&has.has(phone.entered));
-  persistConsent(id,{...consent,compacted:p.member});
+  const p=premierMembershipPlan(joined&&consent.privacy,approved,present&&has.has(phone.entered));
+  if(!websiteState)persistConsent(id,{...consent,compacted:p.member});
   for(const [role,wanted]of [[C.member,p.member],[C.approved,p.approved]])if(!wanted)await remove(role);
   if(p.pending)await add(C.pending);
   if(p.approved)await add(C.approved);
-  await consentRoles(consent,p.member,add,remove);
+  await consentRoles(consent,!websiteState&&p.member,add,remove);
   if(p.member)await add(C.member);
   if(!p.pending)await remove(C.pending);
   retry.delete(id);return true;
@@ -173,7 +174,7 @@ export function installPremierMembership(client,{readPhone=readPhonePresence,ens
    if(watched.some(role=>oldMember.roles.cache.has(role)!==member.roles.cache.has(role)))void schedule(member.id);
   }else if(member.guild.id===C.community&&(oldMember.roles.cache.size!==member.roles.cache.size||[...oldMember.roles.cache.keys()].some(role=>!member.roles.cache.has(role))))void schedule(member.id);
  });
- client.on('guildMemberRemove',member=>{if(member.guild.id===C.community&&!member.user.bot)void schedule(member.id);});
+ client.on('guildMemberRemove',member=>{if([C.community,C.team].includes(member.guild.id)&&!member.user.bot)void schedule(member.id);});
  for(const event of ['roleCreate','roleUpdate','roleDelete'])client.on(event,(oldRole,newRole)=>{
   const role=newRole||oldRole;
   if(role.guild.id===C.community){roleCache=null;void sweep();}
