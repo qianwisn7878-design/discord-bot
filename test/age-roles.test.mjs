@@ -18,7 +18,7 @@ test('age exception refresh updates only community joined/pending roles from ser
  const member={user:{bot:false},roles:{cache:{has:id=>held.has(id)},add:async id=>{held.add(id);changes.push(['add',id]);},remove:async id=>{held.delete(id);changes.push(['remove',id]);}}};
  const client={guilds:{cache:new Map([[DEMOGRAPHIC_GUILDS[0],{members:{fetch:async()=>member}}]])}};
  let eligible=true;
- const bridge=async(path,body)=>{assert.equal(body.action,'sync');assert.equal(body.agreed,true);return {eligible};};
+ const bridge=async(path,body)=>{assert.equal(body.action,'sync');assert.equal(body.agreed,held.has(joined));return {eligible};};
  await refreshCommunityEligibility(client,bridge,user);assert(held.has(joined));assert(!held.has(pending));
  eligible=false;await refreshCommunityEligibility(client,bridge,user);assert(!held.has(joined));assert(held.has(pending));assert(changes.every(([,id])=>[joined,pending].includes(id)));
 });
