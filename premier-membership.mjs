@@ -82,11 +82,6 @@ export function installPremierMembership(client,{readPhone=readPhonePresence,ens
   const old=consents.read(id);
   if(!old||old.terms!==value.terms||old.privacy!==value.privacy||old.compacted!==value.compacted)consents.write(id,value);
  }
- async function consentRoles(state,compact,add,remove){
-  if(compact){for(const role of [T.privacy,T.privacyMissing,C.allTerms])await remove(role);return;}
-  await remove(C.allTerms);
-  await remove(state.privacy?T.privacyMissing:T.privacy);await add(state.privacy?T.privacy:T.privacyMissing);
- }
  async function reconcile(id){
   const guild=await client.guilds.fetch(C.team);let member;
   try{member=await guild.members.fetch({user:id,force:true});}catch(e){if(gone(e)){if(websiteState)await websiteState(id,{approved:false,legacyPhone:false,legacyConsent:false});retry.delete(id);return true;}throw e;}
@@ -103,19 +98,24 @@ export function installPremierMembership(client,{readPhone=readPhonePresence,ens
   if(websiteState&&(typeof state?.phone!=='boolean'||typeof state?.consent!=='boolean'))throw Error('홈페이지 팀 가입 상태를 확인하지 못했습니다.');
   const present=state?state.phone:legacyPhone;
   const consent=state?{...legacyConsent,privacy:state.consent}:legacyConsent;
-  if(!present||!consent.privacy)await remove(C.member);
-  await remove(present?phone.missing:phone.entered);
-  await add(present?phone.entered:phone.missing);
-  await remove(joined?T.termsMissing:T.terms);
-  await add(joined?T.terms:T.termsMissing);
-  const p=premierMembershipPlan(joined&&consent.privacy,approved,present&&has.has(phone.entered));
-  if(!websiteState)persistConsent(id,{...consent,compacted:p.member});
-  for(const [role,wanted]of [[C.member,p.member],[C.approved,p.approved]])if(!wanted)await remove(role);
-  if(p.pending)await add(C.pending);
-  if(p.approved)await add(C.approved);
-  await consentRoles(consent,!websiteState&&p.member,add,remove);
-  if(p.member)await add(C.member);
-  if(!p.pending)await remove(C.pending);
+  const plan=premierMembershipPlan(joined&&consent.privacy,approved,present);
+  if(!websiteState||plan.member)persistConsent(id,{...legacyConsent,compacted:plan.member});
+
+  const statusRoles=[C.allTerms,C.pending,C.approved,...Object.values(T),phone.entered,phone.missing];
+  if(plan.member){
+   await add(C.member);
+   for(const role of statusRoles)await remove(role);
+  }else{
+   await remove(C.member);
+   const required=new Set([
+    plan.approved?C.approved:C.pending,
+    joined?T.terms:T.termsMissing,
+    consent.privacy?T.privacy:T.privacyMissing,
+    present?phone.entered:phone.missing
+   ]);
+   for(const role of statusRoles)if(!required.has(role))await remove(role);
+   for(const role of required)await add(role);
+  }
   retry.delete(id);return true;
  }
  function schedule(id){
